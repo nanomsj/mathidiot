@@ -8,7 +8,7 @@
 
 两种安装方式功能相同，任选一种即可。
 
-### 方式一：Tampermonkey（篡改猴）
+### 方式一：Tampermonkey（篡改猴）（建议选择此种，可以自动更新）
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)。Chrome 若有「允许运行用户脚本」开关，在 Tampermonkey 的扩展详情中将其打开。旧版 Chrome 可参照 [Tampermonkey 官方说明](https://www.tampermonkey.net/faq.php#Q209)开启开发者模式。
 2. 点击[安装 `math-portal.user.js`](https://github.com/nanomsj/mathidiot/releases/latest/download/math-portal.user.js)，在安装确认页点「安装」。
