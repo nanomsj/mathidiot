@@ -4,6 +4,8 @@
   const localSectionParam = 'mathidiot-section';
   const homePath = '/schedule';
   const listingPath = '/schedule/academic-notice';
+  const noticePageSelector = '.academic-notice-container, .notice-page';
+  const noticeAttachmentSelector = '.attachment-row, .detail-attachments li, .detail-body > .detail-attach > .attach-row';
   const directoryPath = '/directory/index';
   const roomsPath = '/activity-room/activity-room';
   const bookingPath = '/activity-room/quick-book';
@@ -212,17 +214,17 @@
   }
 
   function sourceListing(app) {
-    const page = app.querySelector('.academic-notice-container');
+    const page = app.querySelector(noticePageSelector);
     if (!page) return null;
     return {
       label: text(page, '.page-title'),
-      rows: readRows(page, '.notice-list .notice-item'),
-      empty: Boolean(page.querySelector('.notice-list .empty-state')),
-      total: text(page, '.el-pagination__total'),
+      rows: readRows(page, '.notice-list :is(.notice-item, .notice-row)'),
+      empty: Boolean(page.querySelector('.notice-list :is(.empty-state, .empty-wrap)')),
+      total: text(page, '.el-pagination__total') || text(page, '.panel-stats > span'),
       current: text(page, '.el-pager .is-active'),
       previous: page.querySelector('.el-pagination .btn-prev:not(:disabled)'),
       next: page.querySelector('.el-pagination .btn-next:not(:disabled)'),
-      search: page.querySelector('.filter-bar input'),
+      search: page.querySelector('.filter-bar input, .panel-toolbar .search-input input'),
       size: page.querySelector('.el-pagination__sizes .el-select'),
     };
   }
@@ -309,7 +311,9 @@
     let files;
     let originalPublication;
     if (dialog) {
-      const content = dialog.querySelector('.detail-content, .notice-content, .modal-body > div:nth-child(2)');
+      const content = dialog.querySelector(
+        '.detail-content, .notice-content, .detail-body > :is(.html-content, .text-content), .modal-body > div:nth-child(2)',
+      );
       if (content) copyContent(content, body);
       const title = noticeTitleKey(record.title);
       const prefix = document.createRange();
@@ -332,20 +336,32 @@
       }
     }
     if (dialog) {
-      const attachmentRows = [...dialog.querySelectorAll('.attachment-row, .detail-attachments li')];
+      const attachmentRows = [...dialog.querySelectorAll(noticeAttachmentSelector)];
       if (attachmentRows.length) {
         files = element('section');
         files.className = 'sms-panel sms-files';
         files.append(element('h3', '附件下载'));
+        const status = element('span');
+        status.setAttribute('role', 'status');
         attachmentRows.forEach((row, index) => {
-          const label = text(row, '.attachment-name, span') || '下载附件';
+          const label = noticeAttachmentName(row);
           const rawHref = row.querySelector('a[href]')?.getAttribute('href');
           const href = rawHref && rawHref !== '#' ? safeUrl(rawHref) : null;
-          const control = href ? link(label, href) : button(label, () => readDialog(record, (reopened) => {
-            reopened?.querySelectorAll('.attachment-row, .detail-attachments li')[index]?.querySelector('button, a')?.click();
-          }));
+          const control = href ? link(label, href) : button(label, () => {
+            status.textContent = '';
+            const opened = readDialog(record, (reopened) => {
+              const rows = [...(reopened?.querySelectorAll(noticeAttachmentSelector) ?? [])];
+              const attachment = rows[index] && noticeAttachmentName(rows[index]) === label
+                ? rows[index] : rows.find((item) => noticeAttachmentName(item) === label);
+              const download = attachment?.querySelector('button, a:not([href]), a[href="#"]');
+              if (download) download.click();
+              else status.textContent = '无法打开附件，请返回通知列表后重试。';
+            });
+            if (!opened && !pending) status.textContent = '无法打开附件，请返回通知列表后重试。';
+          });
           files.append(control);
         });
+        files.append(status);
       }
     }
     const hasContent = Boolean((body.textContent.trim() && !/^暂无(?:详细)?(?:正文|内容)$/.test(body.textContent.trim()))
@@ -354,6 +370,10 @@
       body.append(element('p', dialog ? '暂无正文' : '正文加载失败，请返回列表后重试。'));
     }
     return { body, files, hasContent, originalPublication };
+  }
+
+  function noticeAttachmentName(row) {
+    return text(row, '.attachment-name, .attach-name') || text(row, 'span') || '下载附件';
   }
 
   function showNotice(record, fromHome = false, fallback) {
@@ -372,20 +392,23 @@
   }
 
   function readDialog(record, read) {
-    if (pending || !record.row.isConnected) return;
+    if (pending || !record.row.isConnected) return false;
     record.row.click();
     const start = Date.now();
     pending = setInterval(() => {
-      const dialog = [...document.querySelectorAll('.el-dialog')].find((candidate) =>
-        candidate.querySelector('.detail-content, .notice-detail, .notice-detail-footer')
-          && candidate.textContent.includes(record.title),
-      );
+      const dialog = [...document.querySelectorAll('.el-dialog')].find((candidate) => {
+        if (candidate.closest('.el-overlay')?.style.display === 'none') return false;
+        if (!candidate.querySelector('.detail-content, .notice-detail, .notice-detail-footer')) return false;
+        const title = text(candidate, '.detail-title');
+        return title ? noticeTitleKey(title) === noticeTitleKey(record.title) : candidate.textContent.includes(record.title);
+      });
       if (!dialog && Date.now() - start < 3000) return;
       clearInterval(pending);
       pending = null;
       read(dialog);
       dialog?.querySelector('.el-dialog__headerbtn')?.click();
     }, 50);
+    return true;
   }
 
   function findFullNotice(record, label) {
@@ -564,7 +587,7 @@
   }
 
   async function selectNoticeSize(size) {
-    const select = document.querySelector('.academic-notice-container .el-pagination__sizes .el-select');
+    const select = listing?.size;
     const wrapper = select?.querySelector('.el-select__wrapper');
     const input = select?.querySelector('input[aria-controls]');
     if (!wrapper || !input || noticeSize(select) === size) return;
