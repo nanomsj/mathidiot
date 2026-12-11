@@ -3,6 +3,7 @@
   const archiveLimit = 50;
   const localSectionParam = 'mathidiot-section';
   const homePath = '/schedule';
+  const homeNoticePins = 'data-sms-home-notice-pins';
   const listingPath = '/schedule/academic-notice';
   const noticePageSelector = '.academic-notice-container, .notice-page';
   const noticeAttachmentSelector = '.attachment-row, .detail-attachments li, .detail-body > .detail-attach > .attach-row';
@@ -192,22 +193,32 @@
     return parts ? parts.slice(1).map((part) => part.padStart(2, '0')).join('-') : '';
   }
 
+  function noticePinKey(title, date) {
+    const timestamp = typeof date === 'number' ? new Date(date).toLocaleString('sv-SE') : String(date ?? '');
+    const day = timestamp.match(/\d{4}[-/]\d{2}[-/]\d{2}/)?.[0].replaceAll('/', '-');
+    return day && JSON.stringify([noticeTitleKey(title), day]);
+  }
+
   function readRows(node, selector) {
     return [...node.querySelectorAll(selector)].flatMap((row) => {
       const title = text(row, '.notice-title-text, .notice-title, strong');
       if (!title || title.startsWith('暂无')) return [];
-      return [{ title, date: text(row, '.notice-date, time'), row }];
+      return [{ title, date: text(row, '.notice-date, time'), row, pinned: Boolean(row.querySelector('.meta-chip.is-pinned')) }];
     });
   }
 
   function sourcePanels(app) {
     const result = new Map();
+    const pinned = new Set(JSON.parse(root.getAttribute(homeNoticePins) || '[]')
+      .map(([title, date]) => noticePinKey(title, date)).filter(Boolean));
     for (const panel of app.querySelectorAll('.notice-section, .lg-panel')) {
       const label = text(panel, '.card-header-title, .lg-panel-title h2');
       if (!label) continue;
+      const rows = readRows(panel, '.notice-item-student, .notice-item-teacher, .list-row');
+      for (const row of rows) row.pinned ||= pinned.has(noticePinKey(row.title, row.date));
       result.set(label, {
         more: panel.querySelector('.el-card__header .el-link, .lg-panel-link'),
-        rows: readRows(panel, '.notice-item-student, .notice-item-teacher, .list-row'),
+        rows,
       });
     }
     return result;
@@ -369,7 +380,8 @@
     if (!body.textContent.trim() && !body.querySelector('img') && !files) {
       body.append(element('p', dialog ? '暂无正文' : '正文加载失败，请返回列表后重试。'));
     }
-    return { body, files, hasContent, originalPublication };
+    const pinned = record.pinned || Boolean(dialog?.querySelector('.detail-meta-item.is-pinned'));
+    return { body, files, hasContent, originalPublication, pinned };
   }
 
   function noticeAttachmentName(row) {
@@ -510,10 +522,16 @@
     });
   }
 
+  function pinLabel() {
+    const marker = element('span', '[置顶] ');
+    marker.className = 'sms-notice-pin';
+    return marker;
+  }
+
   function rowList(records, label) {
     const list = element('ul');
     list.className = 'sms-notice-list';
-    for (const record of records) {
+    for (const record of records.slice().sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))) {
       const row = element('li');
       const title = button(record.title, () => {
         if (record.archiveId) showArchivedNotice(record);
@@ -521,6 +539,10 @@
         else showNotice(record);
       });
       title.title = record.title;
+      if (record.pinned) {
+        row.classList.add('sms-notice-pinned');
+        title.prepend(pinLabel());
+      }
       row.append(title, element('time', shortDate(record.date)));
       list.append(row);
     }
@@ -570,7 +592,13 @@
       const padding = parseFloat(getComputedStyle(panel).paddingBottom);
       const remaining = bottom - padding - list.getBoundingClientRect().top;
       const count = desktop ? Math.max(0, Math.floor((remaining + 0.05) / rowHeight)) : 8;
-      for (const [index, row] of [...list.children].entries()) row.hidden = index >= count;
+      const pinLimit = Math.floor(count / 2);
+      let visible = 0;
+      for (const row of list.children) {
+        const pinned = row.classList.contains('sms-notice-pinned');
+        row.hidden = visible >= (pinned ? pinLimit : count);
+        if (!row.hidden) visible += 1;
+      }
     }
   }
 
@@ -782,7 +810,9 @@
     }
     date.append(time);
     if (publication?.author) date.append(' [' + publication.author + ']');
-    heading.append(element('h2', record.title), date);
+    const title = element('h2', record.title);
+    if (record.pinned) title.prepend(pinLabel());
+    heading.append(title, date);
     panel.append(heading, record.loading ? element('p', '正在加载正文…') : record.body);
     page.append(panel);
     if (record.files) page.append(record.files);
@@ -1621,10 +1651,10 @@
     if (!container.isConnected) app.before(container);
     root.dataset.smsClassicView = 'classic';
     const data = path === homePath
-      ? [...panels].map(([label, { more, rows }]) => [label, !!more, rows.map(({ title, date }) => [title, date])])
+      ? [...panels].map(([label, { more, rows }]) => [label, !!more, rows.map(({ title, date, pinned }) => [title, date, pinned])])
       : listing && [listing.label, listing.total, listing.current, listing.empty, Boolean(listing.search), noticeQuery, noticeResultPage,
-        listing.rows.map(({ title, date }) => [title, date])];
-    const next = article ? JSON.stringify([article.title, article.loading]) : JSON.stringify([path, data, archiveStatus]);
+        listing.rows.map(({ title, date, pinned }) => [title, date, pinned])];
+    const next = article ? JSON.stringify([article.title, article.loading, article.pinned]) : JSON.stringify([path, data, archiveStatus]);
     if (signature === next) return;
     signature = next;
     homeSize.disconnect();
@@ -1647,6 +1677,7 @@
     characterData: true,
     attributeFilter: ['disabled'],
   });
+  new MutationObserver(scheduleRefresh).observe(root, { attributeFilter: [homeNoticePins] });
   window.addEventListener('popstate', scheduleRefresh);
   window.addEventListener('hashchange', scheduleRefresh);
   refresh();

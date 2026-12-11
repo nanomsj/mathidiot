@@ -139,6 +139,10 @@ html[data-sms-classic-view] > body { scrollbar-width: none; }
 
 #sms-classic-portal .sms-notice-list li:hover { background: #fff2e9; }
 #sms-classic-portal .sms-notice-list button { min-width: 0; overflow-wrap: anywhere; }
+#sms-classic-portal .sms-notice-pin { color: #835c57; font-size: 0.86em; font-weight: normal; }
+#sms-classic-portal .sms-listing .sms-notice-list:has(> .sms-notice-pinned:not([hidden])) > .sms-notice-pinned + li {
+  box-shadow: inset 0 1px var(--sms-line);
+}
 #sms-classic-portal .sms-grid .sms-notice-list li { height: var(--sms-home-row-height); padding-block: 1px; font-size: 14px; line-height: 17px; }
 #sms-classic-portal .sms-grid .sms-notice-list li[hidden] { display: none; }
 #sms-classic-portal .sms-grid .sms-notice-list button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -8,6 +8,11 @@
   "background": { "service_worker": "return-to-classic.js" },
   "content_scripts": [{
     "matches": ["https://mathsmart.pku.edu.cn/*"],
+    "js": ["notice-pins.js"],
+    "run_at": "document_start",
+    "world": "MAIN"
+  }, {
+    "matches": ["https://mathsmart.pku.edu.cn/*"],
     "css": ["portal.css"],
     "js": ["portal.js"]
   }],
